@@ -100,6 +100,7 @@ export async function updateBoard(req, res) {
             'archivedAt',
             'style',
             'labels',
+            'members',
             'groups',
             'activities'
         ]
@@ -111,6 +112,63 @@ export async function updateBoard(req, res) {
         for (const field of allowedFields) {
             if (Object.hasOwn(req.body || {}, field)) {
                 board[field] = req.body[field]
+            }
+        }
+
+        if (Object.hasOwn(board, 'members')) {
+            const existingMembers = existingBoard.members || []
+            const ownerId = String(existingBoard.createdBy?._id)
+
+            if (!Array.isArray(board.members)) {
+                return res.status(400).json({
+                    err: 'Members must be an array'
+                })
+            }
+
+            if (board.members.some(member =>
+                !member ||
+                typeof member._id !== 'string' ||
+                !member._id.trim()
+            )) {
+                return res.status(400).json({
+                    err: 'Invalid board member'
+                })
+            }
+
+            const memberIds = board.members.map(
+                member => String(member._id)
+            )
+
+            if (new Set(memberIds).size !== memberIds.length) {
+                return res.status(400).json({
+                    err: 'Duplicate board members are not allowed'
+                })
+            }
+
+            const existingMemberIds = existingMembers
+                .map(member => String(member._id))
+                .sort()
+
+            const membershipChanged =
+                JSON.stringify([...memberIds].sort()) !==
+                JSON.stringify(existingMemberIds)
+
+            if (!membershipChanged) {
+                delete board.members
+            }
+
+            if (membershipChanged) {
+                if (ownerId !== String(req.loggedinUser._id)) {
+                    return res.status(403).json({
+                        err: 'Only the board owner can change board members'
+                    })
+                }
+
+                if (!memberIds.includes(ownerId)) {
+                    return res.status(400).json({
+                        err: 'The board owner cannot be removed'
+                    })
+                }
             }
         }
 
